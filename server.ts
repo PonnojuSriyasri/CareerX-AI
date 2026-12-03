@@ -21,7 +21,9 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
-const DATA_DIR = path.resolve(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(__dirname, 'data');
 const STORE_FILE = path.join(DATA_DIR, 'workspaces.json');
 
 function ensureStoreFile(): void {
@@ -52,7 +54,7 @@ function getGenAIClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     const err = new Error(
-      'Gemini API key is not configured. Please add GEMINI_API_KEY in Settings > Secrets.'
+      'Gemini API key is not configured. Set the GEMINI_API_KEY environment variable (or add it in Settings > Secrets).'
     ) as Error & { statusCode?: number };
     err.statusCode = 503;
     throw err;
@@ -101,7 +103,8 @@ function formatGeminiError(error: unknown): { status: number; message: string } 
   ) {
     return {
       status: 403,
-      message: 'Gemini API key was rejected. Please verify GEMINI_API_KEY in Settings > Secrets.',
+      message:
+        'Gemini API key was rejected. Please verify the GEMINI_API_KEY environment variable.',
     };
   }
   if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
@@ -148,10 +151,14 @@ function formatProfileContext(profile: StudentProfile): string {
 
 async function createServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, model: MODEL_NAME });
+    const geminiConfigured = Boolean(
+      process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY'
+    );
+    res.json({ ok: true, model: MODEL_NAME, geminiConfigured });
   });
 
   // Persistent workspace storage
@@ -894,9 +901,19 @@ Guidelines:
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`CareerX server running on http://localhost:${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`CareerX server running on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down gracefully...`);
+    server.close(() => {
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 createServer().catch((err) => {
