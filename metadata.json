@@ -1,0 +1,6 @@
+{
+  "name": "CareerX – Your Personal Career Intelligence",
+  "description": "An AI-powered personal career intelligence workspace that maps student DNA, analyses skill gaps, builds adaptive 30-day roadmaps, architects portfolio projects, and guides career growth.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
