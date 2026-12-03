@@ -151,6 +151,7 @@ export interface CareerWorkspaceState {
   activeProjectId: string | null;
   completedMilestoneIds: string[];
   identityKit: IdentityKit | null;
+  interviewEvaluations: Record<string, InterviewEvaluation>;
   opportunityStatuses: Record<string, ApplicationStatus>;
   chatHistory: AgentMessage[];
   adaptiveInsight: AdaptiveInsight | null;

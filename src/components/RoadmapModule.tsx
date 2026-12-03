@@ -5,10 +5,15 @@ import {
   Calendar,
   CheckCircle2,
   Circle,
+  Download,
   ExternalLink,
   RefreshCw,
+  Search,
 } from 'lucide-react';
+import { motion } from 'motion/react';
+import { isSafeExternalUrl } from '../lib/careerAnalytics';
 import type { CareerRecommendation, CareerRoadmap, StudentProfile } from '../types/career';
+import { EmptyPrerequisiteCard, ErrorAlert } from './ui/ModuleFeedback';
 
 interface RoadmapModuleProps {
   profile: StudentProfile | null;
@@ -19,6 +24,7 @@ interface RoadmapModuleProps {
   error: string | null;
   onGenerateRoadmap: () => Promise<void>;
   onToggleDayCompleted: (dayNumber: number) => void;
+  onExportPlan?: () => void;
   onProceedToProjects: () => void;
   onGoToCareers: () => void;
 }
@@ -32,15 +38,18 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
   error,
   onGenerateRoadmap,
   onToggleDayCompleted,
+  onExportPlan,
   onProceedToProjects,
   onGoToCareers,
 }) => {
   const [activeWeek, setActiveWeek] = useState<number>(1);
   const [showIncompleteOnly, setShowIncompleteOnly] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const totalDays = roadmap?.days.length ?? 30;
   const completedCount = completedDayNumbers.length;
-  const overallPercent = totalDays > 0 ? Math.round((completedCount / totalDays) * 100) : 0;
+  const overallPercent =
+    totalDays > 0 ? Math.min(100, Math.round((completedCount / totalDays) * 100)) : 0;
 
   const activeWeekMeta = useMemo(() => {
     return roadmap?.weeks.find((w) => w.week === activeWeek) ?? null;
@@ -48,32 +57,28 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
 
   const visibleDays = useMemo(() => {
     if (!roadmap) return [];
+    const q = searchQuery.trim().toLowerCase();
     return roadmap.days.filter((d) => {
       const weekMatch = activeWeek === 0 ? true : d.week === activeWeek;
       const statusMatch = showIncompleteOnly ? !completedDayNumbers.includes(d.day) : true;
-      return weekMatch && statusMatch;
+      const queryMatch =
+        !q ||
+        d.title.toLowerCase().includes(q) ||
+        d.topic.toLowerCase().includes(q) ||
+        d.learningTask.toLowerCase().includes(q) ||
+        d.practicalAssignment.toLowerCase().includes(q);
+      return weekMatch && statusMatch && queryMatch;
     });
-  }, [roadmap, activeWeek, showIncompleteOnly, completedDayNumbers]);
+  }, [roadmap, activeWeek, showIncompleteOnly, completedDayNumbers, searchQuery]);
 
   if (!profile || !selectedCareer) {
     return (
-      <div className="glass-surface rounded-2xl p-8 text-center space-y-4">
-        <h2 className="font-display text-xl font-semibold text-white">
-          Select a Career Path First
-        </h2>
-        <p className="text-sm text-slate-300 max-w-md mx-auto">
-          Select your target career trajectory so CareerX can generate your tailored 30-day
-          learning roadmap.
-        </p>
-        <button
-          type="button"
-          onClick={onGoToCareers}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 text-sm font-semibold text-white cursor-pointer"
-        >
-          Go to Career Intelligence
-          <ArrowRight className="w-4 h-4" />
-        </button>
-      </div>
+      <EmptyPrerequisiteCard
+        title="Select a Career Path First"
+        description="Select your target career trajectory so CareerX can generate your tailored 30-day learning roadmap."
+        ctaLabel="Go to Career Intelligence"
+        onAction={onGoToCareers}
+      />
     );
   }
 
@@ -90,19 +95,33 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
               30-Day Execution Plan: {selectedCareer.title}
             </h1>
             <p className="text-sm text-slate-300">
-              Tailored to {profile.dailyHours} hrs/day · Weekly milestones, practical assignments &
-              curated resources
+              Tailored to {profile.dailyHours} hrs/day · Weekly milestones, practical assignments
+              &amp; curated resources
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            {roadmap && onExportPlan && (
+              <button
+                type="button"
+                onClick={onExportPlan}
+                className="inline-flex items-center gap-2 px-4 py-2 min-h-[42px] rounded-xl border border-slate-700 bg-slate-900/80 text-xs font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+                Export Plan (.md)
+              </button>
+            )}
+
             <button
               type="button"
               disabled={isLoading}
               onClick={onGenerateRoadmap}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-slate-700 bg-slate-900/80 text-xs font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-4 py-2 min-h-[42px] rounded-xl border border-slate-700 bg-slate-900/80 text-xs font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
               {roadmap ? 'Adapt & Regenerate' : 'Generate 30-Day Plan'}
             </button>
 
@@ -110,10 +129,13 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
               <button
                 type="button"
                 onClick={onProceedToProjects}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 via-blue-600 to-cyan-500 text-xs font-semibold text-white hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="group btn-primary-gradient inline-flex items-center gap-2 px-4 py-2 min-h-[42px] rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Project Architect
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight
+                  className="w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
               </button>
             )}
           </div>
@@ -121,13 +143,20 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
 
         {roadmap && (
           <div className="pt-4 border-t border-slate-800/80 space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-300">{roadmap.overview}</span>
-              <span className="font-mono font-semibold text-cyan-300 tabular-nums shrink-0 ml-4">
+              <span className="font-mono font-semibold text-cyan-300 tabular-nums shrink-0">
                 {completedCount} / {totalDays} Days ({overallPercent}%)
               </span>
             </div>
-            <div className="h-2 w-full rounded-full bg-slate-800/90 overflow-hidden">
+            <div
+              role="progressbar"
+              aria-label="30-day roadmap completion"
+              aria-valuenow={overallPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="h-2 w-full rounded-full bg-slate-800/90 overflow-hidden"
+            >
               <div
                 className="h-full rounded-full bg-gradient-to-r from-violet-500 via-blue-500 to-cyan-400 transition-all duration-300"
                 style={{ width: `${overallPercent}%` }}
@@ -137,31 +166,21 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
         )}
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 flex items-center justify-between gap-4 text-sm text-rose-200"
-        >
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={onGenerateRoadmap}
-            className="px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-xs font-medium text-white cursor-pointer"
-          >
-            Retry
-          </button>
-        </div>
-      )}
+      {error && <ErrorAlert message={error} onRetry={onGenerateRoadmap} />}
 
       {isLoading ? (
-        <div className="space-y-4">
+        <div
+          aria-busy="true"
+          aria-label="Generating 30-day roadmap"
+          className="space-y-4"
+        >
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="glass-surface rounded-2xl p-6 h-28 animate-pulse" />
+            <div key={i} className="glass-surface skeleton-shimmer rounded-2xl p-6 h-28" />
           ))}
         </div>
       ) : !roadmap ? (
-        <div className="glass-surface rounded-2xl p-10 text-center space-y-4">
-          <Calendar className="w-8 h-8 text-cyan-400 mx-auto" />
+        <div className="glass-surface-elevated rounded-2xl p-10 text-center space-y-4">
+          <Calendar className="w-8 h-8 text-cyan-400 mx-auto" aria-hidden="true" />
           <h2 className="font-display text-lg font-semibold text-white">
             Generate Your Personalised 30-Day Roadmap
           </h2>
@@ -172,64 +191,114 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
           <button
             type="button"
             onClick={onGenerateRoadmap}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 text-sm font-semibold text-white cursor-pointer"
+            className="group btn-primary-gradient inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-xl text-sm font-semibold text-white cursor-pointer"
           >
             Generate 30-Day Roadmap
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight
+              className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
           </button>
         </div>
       ) : (
         <>
           {/* Week Switcher & Filter */}
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-[#0B1120] border border-slate-800">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div
+              role="tablist"
+              aria-label="Filter roadmap by week"
+              className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-[#0B1120] border border-slate-800"
+            >
               {roadmap.weeks.map((wk) => {
                 const wkDays = roadmap.days.filter((d) => d.week === wk.week);
                 const wkDone = wkDays.filter((d) => completedDayNumbers.includes(d.day)).length;
+                const selected = activeWeek === wk.week;
                 return (
                   <button
                     key={wk.week}
                     type="button"
+                    role="tab"
+                    aria-selected={selected}
                     onClick={() => setActiveWeek(wk.week)}
-                    className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
-                      activeWeek === wk.week
-                        ? 'bg-gradient-to-r from-violet-600 to-blue-600 text-white'
-                        : 'text-slate-400 hover:text-slate-100'
+                    className={`relative px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                      selected ? 'text-white' : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    Week {wk.week} ({wkDone}/{wkDays.length})
+                    {selected && (
+                      <motion.span
+                        layoutId="roadmap-week-tab"
+                        aria-hidden="true"
+                        transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                        className="absolute inset-0 rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 shadow-sm"
+                      />
+                    )}
+                    <span className="relative z-10">
+                      Week {wk.week} ({wkDone}/{wkDays.length})
+                    </span>
                   </button>
                 );
               })}
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeWeek === 0}
                 onClick={() => setActiveWeek(0)}
-                className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeWeek === 0
-                    ? 'bg-gradient-to-r from-violet-600 to-blue-600 text-white'
-                    : 'text-slate-400 hover:text-slate-100'
+                className={`relative px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeWeek === 0 ? 'text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
-                All 30 Days
+                {activeWeek === 0 && (
+                  <motion.span
+                    layoutId="roadmap-week-tab"
+                    aria-hidden="true"
+                    transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 shadow-sm"
+                  />
+                )}
+                <span className="relative z-10">All 30 Days</span>
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowIncompleteOnly((prev) => !prev)}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                showIncompleteOnly
-                  ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
-                  : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white'
-              }`}
-            >
-              {showIncompleteOnly ? 'Showing Incomplete Only' : 'Filter: Incomplete Only'}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative flex-1 sm:flex-initial sm:w-60">
+                <Search
+                  className="w-4 h-4 text-slate-300 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search day or topic..."
+                  aria-label="Search roadmap tasks"
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#070B18] pl-9 pr-3 py-2 min-h-[40px] text-xs text-white placeholder:text-slate-400 focus:border-cyan-400"
+                />
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={showIncompleteOnly}
+                onClick={() => setShowIncompleteOnly((prev) => !prev)}
+                className={`px-3.5 py-2 min-h-[40px] rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  showIncompleteOnly
+                    ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
+                    : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:text-white'
+                }`}
+              >
+                {showIncompleteOnly ? 'Showing Incomplete Only' : 'Filter: Incomplete Only'}
+              </button>
+            </div>
           </div>
 
           {/* Active Weekly Milestone Banner */}
           {activeWeekMeta && (
-            <div className="glass-surface-elevated rounded-2xl p-6 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+            <motion.div
+              key={activeWeekMeta.week}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="glass-surface-elevated rounded-2xl p-6 grid grid-cols-1 md:grid-cols-12 gap-4 items-center"
+            >
               <div className="md:col-span-8 space-y-1.5">
                 <p className="text-xs font-mono text-cyan-300">
                   Week {activeWeekMeta.week} Milestone
@@ -245,15 +314,15 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
                   {activeWeekMeta.deliverable}
                 </p>
               </div>
-            </div>
+            </motion.div>
           )}
 
           {/* Daily Tasks List */}
           <div className="space-y-4">
             {visibleDays.length === 0 ? (
-              <div className="glass-surface rounded-2xl p-8 text-center text-sm text-slate-400">
-                All tasks in this view are completed. Switch weeks or turn off the incomplete
-                filter to review completed days.
+              <div className="glass-surface rounded-2xl p-8 text-center text-sm text-slate-300">
+                No tasks match your current filters. Switch weeks, clear search, or turn off the
+                incomplete filter to review all days.
               </div>
             ) : (
               visibleDays.map((day) => {
@@ -261,10 +330,10 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
                 return (
                   <article
                     key={day.day}
-                    className={`rounded-2xl p-5 transition-colors ${
+                    className={`card-interactive rounded-2xl p-5 ${
                       isDone
-                        ? 'glass-surface border-emerald-500/30 opacity-90'
-                        : 'glass-surface hover:border-slate-600/80'
+                        ? 'glass-surface border-emerald-500/35 opacity-90'
+                        : 'glass-surface'
                     }`}
                   >
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
@@ -274,12 +343,18 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
                           <span className="font-mono font-semibold text-cyan-300 tabular-nums">
                             Day {String(day.day).padStart(2, '0')}
                           </span>
-                          <span className="text-slate-600">·</span>
-                          <span className="text-slate-400">Week {day.week}</span>
-                          <span className="text-slate-600">·</span>
+                          <span aria-hidden="true" className="text-slate-400">
+                            ·
+                          </span>
+                          <span className="text-slate-300">Week {day.week}</span>
+                          <span aria-hidden="true" className="text-slate-400">
+                            ·
+                          </span>
                           <span className="text-violet-300 font-medium">{day.topic}</span>
-                          <span className="text-slate-600">·</span>
-                          <span className="font-mono text-slate-400 tabular-nums">
+                          <span aria-hidden="true" className="text-slate-400">
+                            ·
+                          </span>
+                          <span className="font-mono text-slate-300 tabular-nums">
                             {day.durationMinutes} min
                           </span>
                         </div>
@@ -294,7 +369,7 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800/70">
                           <div className="space-y-1">
-                            <p className="text-xs font-medium text-slate-400">Learning Task</p>
+                            <p className="text-xs font-medium text-slate-300">Learning Task</p>
                             <p className="text-sm text-slate-200 leading-relaxed">
                               {day.learningTask}
                             </p>
@@ -312,12 +387,12 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
 
                         {day.recommendedResources.length > 0 && (
                           <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-                            <span className="inline-flex items-center gap-1.5 text-slate-400">
-                              <BookOpen className="w-3.5 h-3.5 text-violet-400" />
+                            <span className="inline-flex items-center gap-1.5 text-slate-300">
+                              <BookOpen className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
                               Resources:
                             </span>
                             {day.recommendedResources.map((res, rIdx) =>
-                              res.url ? (
+                              isSafeExternalUrl(res.url) ? (
                                 <a
                                   key={rIdx}
                                   href={res.url}
@@ -328,10 +403,10 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
                                   <span>
                                     {res.title} ({res.type})
                                   </span>
-                                  <ExternalLink className="w-3 h-3" />
+                                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
                                 </a>
                               ) : (
-                                <span key={rIdx} className="text-slate-300">
+                                <span key={rIdx} className="text-slate-200">
                                   {res.title} · {res.type}
                                 </span>
                               )
@@ -343,8 +418,14 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
                       <div className="shrink-0">
                         <button
                           type="button"
+                          aria-pressed={isDone}
+                          aria-label={
+                            isDone
+                              ? `Mark Day ${day.day} (${day.title}) incomplete`
+                              : `Mark Day ${day.day} (${day.title}) complete`
+                          }
                           onClick={() => onToggleDayCompleted(day.day)}
-                          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          className={`inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                             isDone
                               ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
                               : 'border-slate-700 bg-slate-900/80 text-slate-200 hover:border-cyan-400/60 hover:text-white'
@@ -352,12 +433,12 @@ export const RoadmapModule: React.FC<RoadmapModuleProps> = ({
                         >
                           {isDone ? (
                             <>
-                              <CheckCircle2 className="w-4 h-4" />
+                              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                               Completed
                             </>
                           ) : (
                             <>
-                              <Circle className="w-4 h-4" />
+                              <Circle className="w-4 h-4" aria-hidden="true" />
                               Mark Complete
                             </>
                           )}

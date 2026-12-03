@@ -8,7 +8,9 @@ import {
   Search,
   ShieldCheck,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { OPPORTUNITIES_CATALOG } from '../data/opportunities';
+import { isOpportunityEligibleForStage, isSafeExternalUrl } from '../lib/careerAnalytics';
 import type { ApplicationStatus, OpportunityItem, StudentProfile } from '../types/career';
 
 interface OpportunityRadarModuleProps {
@@ -31,6 +33,7 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('All');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('All');
+  const [eligibleOnly, setEligibleOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -55,19 +58,20 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
           : sourceFilter === 'Tracked'
             ? currentStatus !== 'None'
             : opp.sourceType === sourceFilter;
+      const stageMatch = !eligibleOnly || isOpportunityEligibleForStage(opp, profile);
       const queryMatch =
         !query ||
         opp.title.toLowerCase().includes(query) ||
         opp.organizer.toLowerCase().includes(query) ||
         opp.description.toLowerCase().includes(query) ||
         opp.relevantSkills.some((s) => s.toLowerCase().includes(query));
-      return catMatch && srcMatch && queryMatch;
+      return catMatch && srcMatch && stageMatch && queryMatch;
     }).map((opp) => {
       const currentStatus = opportunityStatuses[opp.id] ?? 'None';
       if (!profile) {
         return { ...opp, currentStatus, isYearEligible: true, matchedSkills: [] as string[] };
       }
-      const isYearEligible = opp.targetYears.includes(profile.currentYear);
+      const isYearEligible = isOpportunityEligibleForStage(opp, profile);
       const studentSkillsLower = profile.technicalSkills.map((s) => s.toLowerCase());
       const matchedSkills = opp.relevantSkills.filter((req) =>
         studentSkillsLower.some(
@@ -76,7 +80,7 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
       );
       return { ...opp, currentStatus, isYearEligible, matchedSkills };
     });
-  }, [categoryFilter, sourceFilter, searchQuery, profile, opportunityStatuses]);
+  }, [categoryFilter, sourceFilter, eligibleOnly, searchQuery, profile, opportunityStatuses]);
 
   return (
     <div className="space-y-6">
@@ -85,10 +89,10 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-medium text-cyan-300">
-              Module 06 · Opportunity Radar & Application Tracker
+              Module 06 · Opportunity Radar &amp; Application Tracker
             </p>
             <h1 className="font-display text-2xl font-bold text-white">
-              Hackathons, Internships, Scholarships & Competitions
+              Hackathons, Internships, Scholarships &amp; Competitions
             </h1>
             <p className="text-sm text-slate-300 max-w-2xl">
               Verified official portals are clearly distinguished from sample demonstration
@@ -97,13 +101,13 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-col items-end gap-1.5 text-xs">
-            <div className="flex items-center gap-2 text-slate-300">
-              <ShieldCheck className="w-4 h-4 text-cyan-400" />
+          <div className="flex flex-col sm:items-end gap-1.5 text-xs">
+            <div className="flex items-center gap-2 text-slate-200">
+              <ShieldCheck className="w-4 h-4 text-cyan-400" aria-hidden="true" />
               <span>Zero fabricated external links</span>
             </div>
-            <div className="flex items-center gap-2 font-mono text-slate-400 tabular-nums">
-              <BookmarkCheck className="w-3.5 h-3.5 text-violet-400" />
+            <div className="flex items-center gap-2 font-mono text-slate-300 tabular-nums">
+              <BookmarkCheck className="w-3.5 h-3.5 text-violet-400" aria-hidden="true" />
               <span>
                 {trackingCounts.saved} Saved · {trackingCounts.applied} Applied ·{' '}
                 {trackingCounts.interviewing} Interviewing
@@ -113,57 +117,115 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
         </div>
 
         {/* Filters & Search */}
-        <div className="pt-4 border-t border-slate-800/80 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#070B18] border border-slate-800">
-              {(
-                ['All', 'Hackathon', 'Internship', 'Scholarship', 'Competition'] as CategoryFilter[]
-              ).map((cat) => (
+        <div className="pt-4 border-t border-slate-800/80 flex flex-col gap-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div
+                role="tablist"
+                aria-label="Filter by opportunity category"
+                className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#070B18] border border-slate-800"
+              >
+                {(
+                  ['All', 'Hackathon', 'Internship', 'Scholarship', 'Competition'] as CategoryFilter[]
+                ).map((cat) => {
+                  const selected = categoryFilter === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setCategoryFilter(cat)}
+                      className={`relative px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        selected ? 'text-white' : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {selected && (
+                        <motion.span
+                          layoutId="opp-category-tab"
+                          aria-hidden="true"
+                          transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                          className="absolute inset-0 rounded-lg bg-violet-600 shadow-sm"
+                        />
+                      )}
+                      <span className="relative z-10">{cat}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                role="tablist"
+                aria-label="Filter by source verification"
+                className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#070B18] border border-slate-800"
+              >
+                {(['All', 'Verified Portal', 'Sample Demo', 'Tracked'] as SourceFilter[]).map(
+                  (src) => {
+                    const selected = sourceFilter === src;
+                    return (
+                      <button
+                        key={src}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setSourceFilter(src)}
+                        className={`relative px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          selected ? 'text-cyan-100' : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {selected && (
+                          <motion.span
+                            layoutId="opp-source-tab"
+                            aria-hidden="true"
+                            transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                            className="absolute inset-0 rounded-lg bg-cyan-500/25 border border-cyan-400/40"
+                          />
+                        )}
+                        <span className="relative z-10">
+                          {src === 'All'
+                            ? 'All Sources'
+                            : src === 'Tracked'
+                              ? 'My Applications'
+                              : src}
+                        </span>
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+
+              {profile && (
                 <button
-                  key={cat}
                   type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    categoryFilter === cat
-                      ? 'bg-violet-600 text-white'
-                      : 'text-slate-400 hover:text-slate-100'
+                  aria-pressed={eligibleOnly}
+                  onClick={() => setEligibleOnly((prev) => !prev)}
+                  className={`px-3.5 py-1.5 min-h-[40px] rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    eligibleOnly
+                      ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                      : 'border-slate-800 bg-slate-900/70 text-slate-200 hover:border-slate-600 hover:text-white'
                   }`}
                 >
-                  {cat}
+                  {eligibleOnly
+                    ? `Eligible for ${profile.currentYear}`
+                    : `Filter: ${profile.currentYear} Eligible`}
                 </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#070B18] border border-slate-800">
-              {(['All', 'Verified Portal', 'Sample Demo', 'Tracked'] as SourceFilter[]).map(
-                (src) => (
-                  <button
-                    key={src}
-                    type="button"
-                    onClick={() => setSourceFilter(src)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      sourceFilter === src
-                        ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
-                        : 'text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
-                    {src === 'All' ? 'All Sources' : src === 'Tracked' ? 'My Applications' : src}
-                  </button>
-                )
               )}
             </div>
-          </div>
 
-          <div className="relative w-full lg:w-72">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search skills, titles, organizers..."
-              aria-label="Search opportunities"
-              className="w-full rounded-xl border border-slate-700/80 bg-[#070B18] pl-10 pr-4 py-2 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
-            />
+            <div className="relative w-full lg:w-72">
+              <Search
+                className="w-4 h-4 text-slate-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search skills, titles, organizers..."
+                aria-label="Search opportunities"
+                className="w-full rounded-xl border border-slate-700/80 bg-[#070B18] pl-10 pr-4 py-2 min-h-[42px] text-xs text-white placeholder:text-slate-400 focus:border-cyan-400"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -171,10 +233,10 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
       {/* Results */}
       {enrichedOpportunities.length === 0 ? (
         <div className="glass-surface rounded-2xl p-10 text-center space-y-2">
-          <Radar className="w-7 h-7 text-slate-500 mx-auto" />
+          <Radar className="w-7 h-7 text-slate-300 mx-auto" aria-hidden="true" />
           <p className="text-sm font-medium text-white">No opportunities match your filters</p>
-          <p className="text-xs text-slate-400">
-            Try clearing your search query or switching back to All Sources.
+          <p className="text-xs text-slate-300">
+            Try clearing your search query, stage filter, or switching back to All Sources.
           </p>
         </div>
       ) : (
@@ -182,13 +244,14 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
           {enrichedOpportunities.map((opp) => {
             const isVerified = opp.sourceType === 'Verified Portal';
             const isExpanded = expandedId === opp.id;
+            const hasSafeUrl = isSafeExternalUrl(opp.applicationUrl);
 
             return (
               <article
                 key={opp.id}
-                className={`rounded-2xl p-6 flex flex-col justify-between space-y-4 ${
+                className={`card-interactive rounded-2xl p-6 flex flex-col justify-between space-y-4 ${
                   opp.currentStatus !== 'None'
-                    ? 'glass-surface-elevated ring-1 ring-violet-400/40'
+                    ? 'glass-surface-elevated ring-1 ring-violet-400/45'
                     : 'glass-surface'
                 }`}
               >
@@ -197,8 +260,10 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="font-medium text-violet-300">{opp.category}</span>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-slate-400">{opp.organizer}</span>
+                      <span aria-hidden="true" className="text-slate-400">
+                        ·
+                      </span>
+                      <span className="text-slate-300">{opp.organizer}</span>
                     </div>
 
                     <span
@@ -220,21 +285,21 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
                   {/* Key Eligibility & Timeline */}
                   <div className="pt-3 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div>
-                      <p className="text-slate-400">Eligibility</p>
+                      <p className="text-slate-300 font-medium">Eligibility</p>
                       <p className="mt-0.5 text-slate-200 leading-relaxed">
                         {opp.eligibilitySummary}
                       </p>
                     </div>
                     <div>
-                      <p className="text-slate-400">Timeline / Deadline</p>
+                      <p className="text-slate-300 font-medium">Timeline / Deadline</p>
                       <p className="mt-0.5 text-slate-200 leading-relaxed">{opp.deadlineLabel}</p>
                     </div>
                     <div>
-                      <p className="text-slate-400">Format</p>
+                      <p className="text-slate-300 font-medium">Format</p>
                       <p className="mt-0.5 text-slate-200">{opp.format}</p>
                     </div>
                     <div>
-                      <p className="text-slate-400">Outcome / Support</p>
+                      <p className="text-slate-300 font-medium">Outcome / Support</p>
                       <p className="mt-0.5 text-slate-200">{opp.rewardOrStipend}</p>
                     </div>
                   </div>
@@ -242,10 +307,11 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
                   {/* Student DNA Alignment */}
                   {profile && (
                     <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1.5 text-slate-300">
+                      <span className="inline-flex items-center gap-1.5 text-slate-200">
                         <CheckCircle2
+                          aria-hidden="true"
                           className={`w-3.5 h-3.5 ${
-                            opp.isYearEligible ? 'text-emerald-400' : 'text-amber-400'
+                            opp.isYearEligible ? 'text-emerald-400' : 'text-amber-300'
                           }`}
                         />
                         {opp.isYearEligible
@@ -262,48 +328,67 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
 
                   {/* Application Status Tracker */}
                   <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs text-slate-400">Application Status:</span>
-                    <div className="flex items-center gap-1 p-1 rounded-lg bg-[#070B18] border border-slate-800">
-                      {STATUS_OPTIONS.map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => onUpdateStatus(opp.id, st)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                            opp.currentStatus === st
-                              ? st === 'Interviewing'
-                                ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/40'
-                                : st === 'Applied'
-                                  ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
-                                  : st === 'Saved'
-                                    ? 'bg-violet-600 text-white'
-                                    : 'bg-slate-800 text-slate-200'
-                              : 'text-slate-400 hover:text-slate-100'
-                          }`}
-                        >
-                          {st === 'None' ? 'Not Tracked' : st}
-                        </button>
-                      ))}
+                    <span id={`status-label-${opp.id}`} className="text-xs text-slate-300">
+                      Application Status:
+                    </span>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby={`status-label-${opp.id}`}
+                      className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#070B18] border border-slate-800"
+                    >
+                      {STATUS_OPTIONS.map((st) => {
+                        const selected = opp.currentStatus === st;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => onUpdateStatus(opp.id, st)}
+                            className={`px-2.5 py-1.5 min-h-[34px] rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              selected
+                                ? st === 'Interviewing'
+                                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                                  : st === 'Applied'
+                                    ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/40'
+                                    : st === 'Saved'
+                                      ? 'bg-violet-600 text-white'
+                                      : 'bg-slate-800 text-slate-100'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {st === 'None' ? 'Not Tracked' : st}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
                   {/* Expandable Checklist */}
                   {isExpanded && (
-                    <div className="pt-3 border-t border-slate-800/80 space-y-2">
+                    <motion.div
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                      className="pt-3 border-t border-slate-800/80 space-y-2"
+                    >
                       <p className="text-xs font-semibold text-cyan-300">
                         Application Readiness Checklist
                       </p>
-                      <ul className="space-y-1.5 text-xs text-slate-300">
+                      <ul className="space-y-1.5 text-xs text-slate-200">
                         {opp.checklistSteps.map((step, sIdx) => (
                           <li key={sIdx} className="flex items-start gap-2">
-                            <span className="font-mono text-cyan-400 tabular-nums">
+                            <span
+                              aria-hidden="true"
+                              className="font-mono text-cyan-400 tabular-nums"
+                            >
                               {sIdx + 1}.
                             </span>
                             <span>{step}</span>
                           </li>
                         ))}
                       </ul>
-                    </div>
+                    </motion.div>
                   )}
                 </div>
 
@@ -311,30 +396,31 @@ export const OpportunityRadarModule: React.FC<OpportunityRadarModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => onAskAgentAboutOpportunity(opp)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/70 text-xs font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl border border-slate-700 bg-slate-900/70 text-xs font-medium text-slate-200 hover:border-cyan-400/50 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <MessageSquare className="w-3.5 h-3.5 text-cyan-400" />
+                    <MessageSquare className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
                     Strategy with Agent
                   </button>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      aria-expanded={isExpanded}
                       onClick={() => setExpandedId(isExpanded ? null : opp.id)}
-                      className="px-3 py-2 rounded-xl border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="px-3 py-2 min-h-[40px] rounded-xl border border-slate-800 text-xs font-medium text-slate-200 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {isExpanded ? 'Hide Checklist' : 'Readiness Checklist'}
                     </button>
 
-                    {isVerified && opp.applicationUrl && (
+                    {isVerified && hasSafeUrl && (
                       <a
                         href={opp.applicationUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white hover:brightness-110 transition-all whitespace-nowrap shrink-0"
+                        className="btn-primary-gradient inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0"
                       >
                         Official Portal
-                        <ExternalLink className="w-3.5 h-3.5" />
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                       </a>
                     )}
                   </div>
